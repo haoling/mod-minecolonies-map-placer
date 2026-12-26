@@ -27,6 +27,8 @@ public class OverheadMapScreen extends Screen {
     private static final int RADIUS = 128;
 
     private static final int SIZE = RADIUS * 2;
+    /** 断面図の高さ（GUI のピクセル）。 */
+    private static final int SECTION_H = 90;
     /** 1ブロックを何ピクセルで描くか（GUI のピクセル）。 */
     private static final int[] ZOOMS = {1, 2, 3, 4, 6, 8, 12, 16};
 
@@ -70,8 +72,8 @@ public class OverheadMapScreen extends Screen {
         BlockPos p = mc.player.blockPosition();
         texX = p.getX() - RADIUS;
         texZ = p.getZ() - RADIUS;
-        viewPx = Math.min(height - 50, (int) (width * 0.55));
-        left = 10;
+        viewPx = Math.min(width - 20, height - 24 - 20 - SECTION_H - 20 - 8);
+        left = (width - viewPx) / 2;
         top = 24;
         if (texture == null) {
             texture = new DynamicTexture(new NativeImage(SIZE, SIZE, false));
@@ -200,15 +202,14 @@ public class OverheadMapScreen extends Screen {
 
     /** 横の断面図（東西方向、南から見た図）。選んだ Z の線で地面を切った形と、建物の高さを見せる。 */
     private void renderSection(GuiGraphics g) {
-        int sx = left + viewPx + 12;
-        int sw = width - sx - 10;
-        int sh = viewPx / 2;
-        if (sw < 60) {
-            return;
-        }
+        // 地図の真下に、地図と同じ東西の範囲で並べる（横の位置が揃う）。
+        int sx = left;
+        int sw = viewPx;
+        int sh = SECTION_H;
+        int top = this.top + viewPx + 20;
         int z = zoom();
         g.fill(sx, top, sx + sw, top + sh, 0xFF101828);
-        g.drawString(font, "断面（南から見た図、Z を固定）", sx, top + sh + 4, 0xAAAAAA);
+        g.drawString(font, "断面（南から見た図、Z を固定）", sx, top + sh + 3, 0xAAAAAA);
         if (selected == null) {
             return;
         }
