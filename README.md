@@ -12,3 +12,7 @@ MineColonies / Structurize の建物を、俯瞰マップ（真上の図と横�
 
 ## ビルド
 `./gradlew build`。段階3以降で、Structurize などの jar を `libs/` に置く。
+
+## ライセンス
+
+この mod のコードは MIT ライセンスです（LICENSE を参照）。ただし、実行時に必要な MineColonies（GPLv3）、LittleMaidModelLoader（非営利のみ）、Mekanism などの mod には、それぞれのライセンスが別にあります。
