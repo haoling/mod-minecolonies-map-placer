@@ -9,49 +9,87 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.MapColor;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * 真上から見た地図。プレイヤーの周囲の、読み込み済みの地表を、マップの色で描く。
- * クリックした場所の座標と地表の高さを表示する（配置の位置決めの土台）。
+ *
+ * <p>操作: ホイールで拡大縮小、右ドラッグで移動、左クリックで建物の位置（中心）を決める、
+ * R で建物の向きを回す、U/J で幅、I/K で奥行きを変える（建物の大きさは、いまは仮の値）。
  */
 public class OverheadMapScreen extends Screen {
     /** プレイヤーを中心にした、片側の範囲（ブロック）。 */
-    private static final int RADIUS = 96;
+    private static final int RADIUS = 128;
 
     private static final int SIZE = RADIUS * 2;
+    /** 1ブロックを何ピクセルで描くか（GUI のピクセル）。 */
+    private static final int[] ZOOMS = {1, 2, 3, 4, 6, 8, 12, 16};
+
     private static final ResourceLocation TEXTURE_ID =
             ResourceLocation.fromNamespaceAndPath(MapPlacer.MOD_ID, "overhead_map");
 
     private DynamicTexture texture;
-    private int centerX;
-    private int centerZ;
-    private int scale = 1;
+    /** テクスチャの左上に当たるブロック座標。 */
+    private int texX;
+
+    private int texZ;
+    private int zoomIndex = 3;
+    /** 表示窓の左上に当たるブロック座標（小数）。 */
+    private double originX;
+
+    private double originZ;
     private int left;
     private int top;
+    private int viewPx;
+
     private BlockPos selected;
+    /** 建物の仮の大きさ（ブロック）と、向き（0〜3、90度ずつ）。 */
+    private int bw = 16;
+
+    private int bd = 16;
+    private int rotation;
 
     public OverheadMapScreen() {
         super(Component.translatable("screen.mapplacer.title"));
     }
 
+    private int zoom() {
+        return ZOOMS[zoomIndex];
+    }
+
     @Override
     protected void init() {
         Minecraft mc = Minecraft.getInstance();
-        centerX = mc.player.blockPosition().getX();
-        centerZ = mc.player.blockPosition().getZ();
-        scale = Math.max(1, (height - 50) / SIZE);
-        left = (width - SIZE * scale) / 2;
-        top = 30;
+        BlockPos p = mc.player.blockPosition();
+        texX = p.getX() - RADIUS;
+        texZ = p.getZ() - RADIUS;
+        viewPx = Math.min(height - 50, width - 20);
+        left = (width - viewPx) / 2;
+        top = 24;
         if (texture == null) {
             texture = new DynamicTexture(new NativeImage(SIZE, SIZE, false));
             texture.setFilter(false, false); // 拡大してもぼやけないように、ドットのまま
             mc.getTextureManager().register(TEXTURE_ID, texture);
+            originX = p.getX() - visibleBlocks() / 2.0;
+            originZ = p.getZ() - visibleBlocks() / 2.0;
         }
         redraw(mc.level);
+        clampOrigin();
+    }
+
+    private int visibleBlocks() {
+        return Math.min(SIZE, viewPx / zoom());
+    }
+
+    private void clampOrigin() {
+        int v = visibleBlocks();
+        originX = Mth.clamp(originX, texX, texX + SIZE - v);
+        originZ = Mth.clamp(originZ, texZ, texZ + SIZE - v);
     }
 
     /** 周囲の地表を、画像に描き直す。 */
@@ -60,9 +98,7 @@ public class OverheadMapScreen extends Screen {
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int pz = 0; pz < SIZE; pz++) {
             for (int px = 0; px < SIZE; px++) {
-                int x = centerX - RADIUS + px;
-                int z = centerZ - RADIUS + pz;
-                image.setPixelRGBA(px, pz, colorAt(level, pos, x, z));
+                image.setPixelRGBA(px, pz, colorAt(level, pos, texX + px, texZ + pz));
             }
         }
         texture.upload();
@@ -90,32 +126,72 @@ public class OverheadMapScreen extends Screen {
         return color.calculateRGBColor(brightness);
     }
 
+    /** 建物の、向きを入れた大きさ（東西 x 南北）。 */
+    private int footX() {
+        return (rotation % 2 == 0) ? bw : bd;
+    }
+
+    private int footZ() {
+        return (rotation % 2 == 0) ? bd : bw;
+    }
+
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick); // 背景とウィジェットを先に描く
-        g.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
-        g.blit(TEXTURE_ID, left, top, SIZE * scale, SIZE * scale, 0f, 0f, SIZE, SIZE, SIZE, SIZE);
-        // 中心（プレイヤー）
-        int cx = left + RADIUS * scale;
-        int cy = top + RADIUS * scale;
-        g.fill(cx - 2, cy - 2, cx + 3, cy + 3, 0xFFFF0000);
+        g.drawCenteredString(font, title, width / 2, 8, 0xFFFFFF);
+        int z = zoom();
+        int v = visibleBlocks();
+        int ox = (int) Math.floor(originX);
+        int oz = (int) Math.floor(originZ);
+        g.enableScissor(left, top, left + viewPx, top + viewPx);
+        g.fill(left, top, left + viewPx, top + viewPx, 0xFF000000);
+        g.blit(TEXTURE_ID, left, top, v * z, v * z, (float) (ox - texX), (float) (oz - texZ), v, v, SIZE, SIZE);
+        // プレイヤー
+        BlockPos pp = Minecraft.getInstance().player.blockPosition();
+        int px = left + (pp.getX() - ox) * z;
+        int pz = top + (pp.getZ() - oz) * z;
+        g.fill(px - 2, pz - 2, px + Math.max(3, z), pz + Math.max(3, z), 0xFFFF0000);
+        // 建物の外形
         if (selected != null) {
-            int sx = left + (selected.getX() - (centerX - RADIUS)) * scale;
-            int sy = top + (selected.getZ() - (centerZ - RADIUS)) * scale;
-            g.fill(sx - 4, sy, sx + 5, sy + 1, 0xFFFFFF00);
-            g.fill(sx, sy - 4, sx + 1, sy + 5, 0xFFFFFF00);
-            g.drawString(
-                    font,
-                    "X=" + selected.getX() + " Y=" + selected.getY() + " Z=" + selected.getZ(),
-                    left,
-                    top + SIZE * scale + 6,
-                    0xFFFFFF);
-        } else {
-            g.drawString(font, "クリックで座標を決める", left, top + SIZE * scale + 6, 0xAAAAAA);
+            int x0 = selected.getX() - footX() / 2;
+            int z0 = selected.getZ() - footZ() / 2;
+            int sx0 = left + (x0 - ox) * z;
+            int sz0 = top + (z0 - oz) * z;
+            int sx1 = sx0 + footX() * z;
+            int sz1 = sz0 + footZ() * z;
+            g.fill(sx0, sz0, sx1, sz1, 0x60FFFF00);
+            g.renderOutline(sx0, sz0, sx1 - sx0, sz1 - sz0, 0xFFFFFF00);
+            // 向きの印: 「北」側の辺を太くする。向き0は北が上
+            int edge = Math.max(2, z / 2);
+            switch (rotation) {
+                case 0 -> g.fill(sx0, sz0, sx1, sz0 + edge, 0xFFFF8000);
+                case 1 -> g.fill(sx1 - edge, sz0, sx1, sz1, 0xFFFF8000);
+                case 2 -> g.fill(sx0, sz1 - edge, sx1, sz1, 0xFFFF8000);
+                default -> g.fill(sx0, sz0, sx0 + edge, sz1, 0xFFFF8000);
+            }
         }
+        g.disableScissor();
+        String info =
+                selected == null
+                        ? "左クリック: 位置を決める  右ドラッグ: 移動  ホイール: 拡大縮小  R: 回転  U/J: 幅  I/K: 奥行き"
+                        : "X="
+                                + selected.getX()
+                                + " Y="
+                                + selected.getY()
+                                + " Z="
+                                + selected.getZ()
+                                + "   大きさ "
+                                + bw
+                                + "x"
+                                + bd
+                                + "  向き "
+                                + (rotation * 90)
+                                + "度   (1ブロック="
+                                + z
+                                + "px)";
+        g.drawString(font, info, left, top + viewPx + 6, 0xFFFFFF);
     }
 
-    /** 背景のぼかしを使わず、暗くするだけにする（ぼかしは、あとから描く地図と文字までぼかしてしまう）。 */
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, width, height, 0xB0000000);
@@ -123,17 +199,60 @@ public class OverheadMapScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
-        int px = (int) Math.floor((mx - left) / scale);
-        int pz = (int) Math.floor((my - top) / scale);
-        if (px >= 0 && px < SIZE && pz >= 0 && pz < SIZE) {
-            int x = centerX - RADIUS + px;
-            int z = centerZ - RADIUS + pz;
+        if (button == 0 && inView(mx, my)) {
+            int x = (int) Math.floor(originX) + (int) Math.floor((mx - left) / zoom());
+            int zz = (int) Math.floor(originZ) + (int) Math.floor((my - top) / zoom());
             Level level = Minecraft.getInstance().level;
-            int y = loaded(level, x, z) ? level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1 : 0;
-            selected = new BlockPos(x, y, z);
+            int y = loaded(level, x, zz) ? level.getHeight(Heightmap.Types.WORLD_SURFACE, x, zz) - 1 : 0;
+            selected = new BlockPos(x, y, zz);
             return true;
         }
         return super.mouseClicked(mx, my, button);
+    }
+
+    private boolean inView(double mx, double my) {
+        return mx >= left && mx < left + viewPx && my >= top && my < top + viewPx;
+    }
+
+    @Override
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (button == 1 || button == 2) {
+            originX -= dx / zoom();
+            originZ -= dy / zoom();
+            clampOrigin();
+            return true;
+        }
+        return super.mouseDragged(mx, my, button, dx, dy);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+        if (inView(mx, my) && scrollY != 0) {
+            // マウスの位置のブロックが動かないように、拡大縮小する。
+            double bx = originX + (mx - left) / zoom();
+            double bz = originZ + (my - top) / zoom();
+            zoomIndex = Mth.clamp(zoomIndex + (scrollY > 0 ? 1 : -1), 0, ZOOMS.length - 1);
+            originX = bx - (mx - left) / zoom();
+            originZ = bz - (my - top) / zoom();
+            clampOrigin();
+            return true;
+        }
+        return super.mouseScrolled(mx, my, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scancode, int mods) {
+        switch (key) {
+            case GLFW.GLFW_KEY_R -> rotation = (rotation + 1) % 4;
+            case GLFW.GLFW_KEY_U -> bw = Math.min(64, bw + 1);
+            case GLFW.GLFW_KEY_J -> bw = Math.max(1, bw - 1);
+            case GLFW.GLFW_KEY_I -> bd = Math.min(64, bd + 1);
+            case GLFW.GLFW_KEY_K -> bd = Math.max(1, bd - 1);
+            default -> {
+                return super.keyPressed(key, scancode, mods);
+            }
+        }
+        return true;
     }
 
     @Override
