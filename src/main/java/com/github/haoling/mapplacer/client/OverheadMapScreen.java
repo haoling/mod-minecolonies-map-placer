@@ -55,6 +55,8 @@ public class OverheadMapScreen extends Screen {
     /** 建物の仮の高さ（ブロック）。 */
     private int bh = 10;
     private int rotation;
+    /** ビルドツールで選んだ設計図（無ければ null で、仮の大きさを使う）。 */
+    private BlueprintLink.Info bp;
 
     public OverheadMapScreen() {
         super(Component.translatable("screen.mapplacer.title"));
@@ -130,16 +132,26 @@ public class OverheadMapScreen extends Screen {
 
     /** 建物の、向きを入れた大きさ（東西 x 南北）。 */
     private int footX() {
-        return (rotation % 2 == 0) ? bw : bd;
+        return bp != null ? bp.sizeX() : (rotation % 2 == 0) ? bw : bd;
     }
 
     private int footZ() {
-        return (rotation % 2 == 0) ? bd : bw;
+        return bp != null ? bp.sizeZ() : (rotation % 2 == 0) ? bd : bw;
+    }
+
+    private int height3() {
+        return bp != null ? bp.sizeY() : bh;
+    }
+
+    /** 建物の一番下の Y。設計図があるときは、アンカーと地面の調整を考える。 */
+    private int baseY() {
+        return bp != null ? selected.getY() + bp.groundOffset() - bp.anchorY() : selected.getY();
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         super.render(g, mouseX, mouseY, partialTick); // 背景とウィジェットを先に描く
+        bp = BlueprintLink.current();
         g.drawCenteredString(font, title, width / 2, 8, 0xFFFFFF);
         int z = zoom();
         int v = visibleBlocks();
@@ -165,7 +177,7 @@ public class OverheadMapScreen extends Screen {
             g.renderOutline(sx0, sz0, sx1 - sx0, sz1 - sz0, 0xFFFFFF00);
             // 向きの印: 「北」側の辺を太くする。向き0は北が上
             int edge = Math.max(2, z / 2);
-            switch (rotation) {
+            if (bp == null) switch (rotation) {
                 case 0 -> g.fill(sx0, sz0, sx1, sz0 + edge, 0xFFFF8000);
                 case 1 -> g.fill(sx1 - edge, sz0, sx1, sz1, 0xFFFF8000);
                 case 2 -> g.fill(sx0, sz1 - edge, sx1, sz1, 0xFFFF8000);
@@ -176,7 +188,7 @@ public class OverheadMapScreen extends Screen {
         renderSection(g);
         String info =
                 selected == null
-                        ? "左クリック: 位置を決める  右ドラッグ: 移動  ホイール: 拡大縮小  R: 回転  U/J: 幅  I/K: 奥行き  T/G: 高さ  ↑↓: 足元の高さ"
+                        ? "左クリック: 位置を決める  右ドラッグ: 移動  ホイール: 拡大縮小  R: 回転  ↑↓: 高さ  （ビルドツールで建物を選ぶと、本物の大きさになる）"
                         : "X="
                                 + selected.getX()
                                 + " 足元Y="
@@ -184,11 +196,12 @@ public class OverheadMapScreen extends Screen {
                                 + " Z="
                                 + selected.getZ()
                                 + "   大きさ "
-                                + bw
+                                + footX()
                                 + "x"
-                                + bd
+                                + footZ()
                                 + "x"
-                                + bh
+                                + height3()
+                                + (bp != null ? " [" + bp.name() + "]  Enter: プレビューに反映" : "")
                                 + "  向き "
                                 + (rotation * 90)
                                 + "度   (1ブロック="
@@ -219,7 +232,7 @@ public class OverheadMapScreen extends Screen {
         int ox = selected.getX() - cols / 2;
         int sz = selected.getZ();
         // 縦は、足元の高さが真ん中に来るように並べる。
-        int yTop = selected.getY() + (sh / z) / 2;
+        int yTop = baseY() + (sh / z) / 2;
         g.enableScissor(sx, top, sx + sw, top + sh);
         for (int i = 0; i < cols; i++) {
             int x = ox + i;
@@ -241,8 +254,8 @@ public class OverheadMapScreen extends Screen {
         // 建物（足元 Y から高さ bh）。横は、真上の図と同じ X の範囲
         int bx0 = sx + (selected.getX() - footX() / 2 - ox) * z;
         int bx1 = bx0 + footX() * z;
-        int by1 = top + (yTop - selected.getY()) * z;
-        int by0 = by1 - bh * z;
+        int by1 = top + (yTop - baseY()) * z;
+        int by0 = by1 - height3() * z;
         g.fill(bx0, by0, bx1, by1, 0x60FFFF00);
         g.renderOutline(bx0, by0, bx1 - bx0, by1 - by0, 0xFFFFFF00);
         g.disableScissor();
@@ -299,7 +312,19 @@ public class OverheadMapScreen extends Screen {
     @Override
     public boolean keyPressed(int key, int scancode, int mods) {
         switch (key) {
-            case GLFW.GLFW_KEY_R -> rotation = (rotation + 1) % 4;
+            case GLFW.GLFW_KEY_R -> {
+                if (bp != null) BlueprintLink.rotate();
+                else rotation = (rotation + 1) % 4;
+            }
+            case GLFW.GLFW_KEY_M -> {
+                if (bp != null) BlueprintLink.mirror();
+            }
+            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+                if (bp != null && selected != null) {
+                    BlueprintLink.apply(selected);
+                    onClose();
+                }
+            }
             case GLFW.GLFW_KEY_U -> bw = Math.min(64, bw + 1);
             case GLFW.GLFW_KEY_J -> bw = Math.max(1, bw - 1);
             case GLFW.GLFW_KEY_I -> bd = Math.min(64, bd + 1);
