@@ -83,7 +83,21 @@ public class OverheadMapScreen extends Screen {
             originZ = p.getZ() - visibleBlocks() / 2.0;
         }
         redraw(mc.level);
+        bp = BlueprintLink.current();
+        if (bp != null && selected == null) {
+            selected = bp.center();
+            originX = selected.getX() - visibleBlocks() / 2.0;
+            originZ = selected.getZ() - visibleBlocks() / 2.0;
+        }
         clampOrigin();
+    }
+
+    /** 設計図があるときは、変更をすぐ、ワールドのプレビューに反映する。 */
+    private void syncPreview() {
+        if (bp != null && selected != null) {
+            BlueprintLink.apply(selected);
+            bp = BlueprintLink.current();
+        }
     }
 
     private int visibleBlocks() {
@@ -201,7 +215,7 @@ public class OverheadMapScreen extends Screen {
                                 + footZ()
                                 + "x"
                                 + height3()
-                                + (bp != null ? " [" + bp.name() + "]  Enter: プレビューに反映" : "")
+                                + (bp != null ? " [" + bp.name() + "]  変更はすぐプレビューに反映。Enter か Esc で閉じる" : "")
                                 + "  向き "
                                 + (rotation * 90)
                                 + "度   (1ブロック="
@@ -263,7 +277,7 @@ public class OverheadMapScreen extends Screen {
 
     @Override
     public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(0, 0, width, height, 0xB0000000);
+        g.fill(0, 0, width, height, 0x40000000);
     }
 
     @Override
@@ -274,6 +288,7 @@ public class OverheadMapScreen extends Screen {
             Level level = Minecraft.getInstance().level;
             int y = loaded(level, x, zz) ? level.getHeight(Heightmap.Types.WORLD_SURFACE, x, zz) : 0;
             selected = new BlockPos(x, y, zz);
+            syncPreview();
             return true;
         }
         return super.mouseClicked(mx, my, button);
@@ -313,17 +328,23 @@ public class OverheadMapScreen extends Screen {
     public boolean keyPressed(int key, int scancode, int mods) {
         switch (key) {
             case GLFW.GLFW_KEY_R -> {
-                if (bp != null) BlueprintLink.rotate();
-                else rotation = (rotation + 1) % 4;
+                if (bp != null) {
+                    BlueprintLink.rotate();
+                    bp = BlueprintLink.current();
+                    syncPreview();
+                } else {
+                    rotation = (rotation + 1) % 4;
+                }
             }
             case GLFW.GLFW_KEY_M -> {
-                if (bp != null) BlueprintLink.mirror();
+                if (bp != null) {
+                    BlueprintLink.mirror();
+                    bp = BlueprintLink.current();
+                    syncPreview();
+                }
             }
             case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
-                if (bp != null && selected != null) {
-                    BlueprintLink.apply(selected);
-                    onClose();
-                }
+                onClose();
             }
             case GLFW.GLFW_KEY_U -> bw = Math.min(64, bw + 1);
             case GLFW.GLFW_KEY_J -> bw = Math.max(1, bw - 1);
@@ -332,10 +353,16 @@ public class OverheadMapScreen extends Screen {
             case GLFW.GLFW_KEY_T -> bh = Math.min(96, bh + 1);
             case GLFW.GLFW_KEY_G -> bh = Math.max(1, bh - 1);
             case GLFW.GLFW_KEY_UP -> {
-                if (selected != null) selected = selected.above();
+                if (selected != null) {
+                    selected = selected.above();
+                    syncPreview();
+                }
             }
             case GLFW.GLFW_KEY_DOWN -> {
-                if (selected != null) selected = selected.below();
+                if (selected != null) {
+                    selected = selected.below();
+                    syncPreview();
+                }
             }
             default -> {
                 return super.keyPressed(key, scancode, mods);

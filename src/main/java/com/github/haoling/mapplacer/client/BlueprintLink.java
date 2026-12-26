@@ -17,7 +17,14 @@ public final class BlueprintLink {
     private static final String KEY = "blueprint";
 
     /** 地図の描画に必要な、設計図の情報（回転と反転を反映した後の値）。 */
-    public record Info(String name, int sizeX, int sizeY, int sizeZ, int anchorY, int groundOffset) {}
+    public record Info(
+            String name,
+            int sizeX,
+            int sizeY,
+            int sizeZ,
+            int anchorY,
+            int groundOffset,
+            BlockPos center) {}
 
     private BlueprintLink() {}
 
@@ -35,13 +42,16 @@ public final class BlueprintLink {
             return null;
         }
         BlockPos off = bp.getPrimaryBlockOffset();
+        int ground = BlueprintTagUtils.getGroundAnchorOffset(bp, 1) - 1;
+        // いまのプレビューの位置から、地図で使う「建物の中心」と「足元の基準 Y」を逆算する（apply の逆）。
+        BlockPos pos = d.getPos();
+        BlockPos center =
+                new BlockPos(
+                        pos.getX() - off.getX() + bp.getSizeX() / 2,
+                        pos.getY() - ground,
+                        pos.getZ() - off.getZ() + bp.getSizeZ() / 2);
         return new Info(
-                bp.getFileName(),
-                bp.getSizeX(),
-                bp.getSizeY(),
-                bp.getSizeZ(),
-                off.getY(),
-                BlueprintTagUtils.getGroundAnchorOffset(bp, 1) - 1);
+                bp.getFileName(), bp.getSizeX(), bp.getSizeY(), bp.getSizeZ(), off.getY(), ground, center);
     }
 
     public static void rotate() {

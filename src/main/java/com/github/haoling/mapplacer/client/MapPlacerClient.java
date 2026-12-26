@@ -9,6 +9,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
+import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.minecraft.client.gui.screens.Screen;
 import org.lwjgl.glfw.GLFW;
 
 /** キー操作の登録。M キーで俯瞰マップを開く。 */
@@ -32,6 +34,20 @@ public final class MapPlacerClient {
     @EventBusSubscriber(modid = MapPlacer.MOD_ID, value = Dist.CLIENT)
     public static final class Tick {
         private Tick() {}
+
+        /** 杖（ビルドツール）の画面を開いたままでも、Ctrl + M で地図を開く。 */
+        @SubscribeEvent
+        public static void onScreenKey(ScreenEvent.KeyPressed.Pre event) {
+            if (event.getKeyCode() != GLFW.GLFW_KEY_M || !Screen.hasControlDown()) {
+                return;
+            }
+            Minecraft mc = Minecraft.getInstance();
+            String cls = event.getScreen().getClass().getName();
+            if (mc.level != null && mc.player != null && cls.startsWith("com.ldtteam.blockui")) {
+                event.setCanceled(true);
+                mc.setScreen(new OverheadMapScreen());
+            }
+        }
 
         @SubscribeEvent
         public static void onTick(ClientTickEvent.Post event) {
