@@ -48,6 +48,7 @@ public class OverheadMapScreen extends Screen {
         top = 30;
         if (texture == null) {
             texture = new DynamicTexture(new NativeImage(SIZE, SIZE, false));
+            texture.setFilter(false, false); // 拡大してもぼやけないように、ドットのまま
             mc.getTextureManager().register(TEXTURE_ID, texture);
         }
         redraw(mc.level);
@@ -91,7 +92,7 @@ public class OverheadMapScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        renderBackground(g, mouseX, mouseY, partialTick);
+        super.render(g, mouseX, mouseY, partialTick); // 背景とウィジェットを先に描く
         g.drawCenteredString(font, title, width / 2, 10, 0xFFFFFF);
         g.blit(TEXTURE_ID, left, top, SIZE * scale, SIZE * scale, 0f, 0f, SIZE, SIZE, SIZE, SIZE);
         // 中心（プレイヤー）
@@ -112,7 +113,12 @@ public class OverheadMapScreen extends Screen {
         } else {
             g.drawString(font, "クリックで座標を決める", left, top + SIZE * scale + 6, 0xAAAAAA);
         }
-        super.render(g, mouseX, mouseY, partialTick);
+    }
+
+    /** 背景のぼかしを使わず、暗くするだけにする（ぼかしは、あとから描く地図と文字までぼかしてしまう）。 */
+    @Override
+    public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        g.fill(0, 0, width, height, 0xB0000000);
     }
 
     @Override
