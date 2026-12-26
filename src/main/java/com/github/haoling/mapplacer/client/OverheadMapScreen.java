@@ -52,6 +52,8 @@ public class OverheadMapScreen extends Screen {
     private int bw = 16;
 
     private int bd = 16;
+    /** 建物の仮の高さ（ブロック）。 */
+    private int bh = 10;
     private int rotation;
 
     public OverheadMapScreen() {
@@ -68,8 +70,8 @@ public class OverheadMapScreen extends Screen {
         BlockPos p = mc.player.blockPosition();
         texX = p.getX() - RADIUS;
         texZ = p.getZ() - RADIUS;
-        viewPx = Math.min(height - 50, width - 20);
-        left = (width - viewPx) / 2;
+        viewPx = Math.min(height - 50, (int) (width * 0.55));
+        left = 10;
         top = 24;
         if (texture == null) {
             texture = new DynamicTexture(new NativeImage(SIZE, SIZE, false));
@@ -171,12 +173,13 @@ public class OverheadMapScreen extends Screen {
             }
         }
         g.disableScissor();
+        renderSection(g);
         String info =
                 selected == null
-                        ? "左クリック: 位置を決める  右ドラッグ: 移動  ホイール: 拡大縮小  R: 回転  U/J: 幅  I/K: 奥行き"
+                        ? "左クリック: 位置を決める  右ドラッグ: 移動  ホイール: 拡大縮小  R: 回転  U/J: 幅  I/K: 奥行き  T/G: 高さ  ↑↓: 足元の高さ"
                         : "X="
                                 + selected.getX()
-                                + " Y="
+                                + " 足元Y="
                                 + selected.getY()
                                 + " Z="
                                 + selected.getZ()
@@ -184,12 +187,63 @@ public class OverheadMapScreen extends Screen {
                                 + bw
                                 + "x"
                                 + bd
+                                + "x"
+                                + bh
                                 + "  向き "
                                 + (rotation * 90)
                                 + "度   (1ブロック="
                                 + z
                                 + "px)";
         g.drawString(font, info, left, top + viewPx + 6, 0xFFFFFF);
+    }
+
+
+    /** 横の断面図（東西方向、南から見た図）。選んだ Z の線で地面を切った形と、建物の高さを見せる。 */
+    private void renderSection(GuiGraphics g) {
+        int sx = left + viewPx + 12;
+        int sw = width - sx - 10;
+        int sh = viewPx / 2;
+        if (sw < 60) {
+            return;
+        }
+        int z = zoom();
+        g.fill(sx, top, sx + sw, top + sh, 0xFF101828);
+        g.drawString(font, "断面（南から見た図、Z を固定）", sx, top + sh + 4, 0xAAAAAA);
+        if (selected == null) {
+            return;
+        }
+        Level level = Minecraft.getInstance().level;
+        int ox = (int) Math.floor(originX);
+        int cols = Math.min(sw / z, 4096);
+        int sz = selected.getZ();
+        // 縦は、足元の高さが真ん中に来るように並べる。
+        int yTop = selected.getY() + (sh / z) / 2;
+        g.enableScissor(sx, top, sx + sw, top + sh);
+        for (int i = 0; i < cols; i++) {
+            int x = ox + i;
+            if (!loaded(level, x, sz)) {
+                continue;
+            }
+            int h = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, sz); // 地表の1つ上
+            int c = 0xFF808080;
+            int tx = x - texX;
+            int tz = sz - texZ;
+            if (tx >= 0 && tx < SIZE && tz >= 0 && tz < SIZE) {
+                int abgr = texture.getPixels().getPixelRGBA(tx, tz);
+                c = 0xFF000000 | ((abgr & 0xFF) << 16) | (abgr & 0xFF00) | ((abgr >> 16) & 0xFF);
+            }
+            int ys = top + (yTop - h) * z; // 地表の上面の、画面上の位置
+            g.fill(sx + i * z, ys, sx + (i + 1) * z, top + sh, c);
+            g.fill(sx + i * z, ys + z, sx + (i + 1) * z, top + sh, 0xFF000000 | ((c >> 1) & 0x7F7F7F)); // 地中は暗く
+        }
+        // 建物（足元 Y から高さ bh）。横は、真上の図と同じ X の範囲
+        int bx0 = sx + (selected.getX() - footX() / 2 - ox) * z;
+        int bx1 = bx0 + footX() * z;
+        int by1 = top + (yTop - selected.getY()) * z;
+        int by0 = by1 - bh * z;
+        g.fill(bx0, by0, bx1, by1, 0x60FFFF00);
+        g.renderOutline(bx0, by0, bx1 - bx0, by1 - by0, 0xFFFFFF00);
+        g.disableScissor();
     }
 
     @Override
@@ -203,7 +257,7 @@ public class OverheadMapScreen extends Screen {
             int x = (int) Math.floor(originX) + (int) Math.floor((mx - left) / zoom());
             int zz = (int) Math.floor(originZ) + (int) Math.floor((my - top) / zoom());
             Level level = Minecraft.getInstance().level;
-            int y = loaded(level, x, zz) ? level.getHeight(Heightmap.Types.WORLD_SURFACE, x, zz) - 1 : 0;
+            int y = loaded(level, x, zz) ? level.getHeight(Heightmap.Types.WORLD_SURFACE, x, zz) : 0;
             selected = new BlockPos(x, y, zz);
             return true;
         }
@@ -248,6 +302,14 @@ public class OverheadMapScreen extends Screen {
             case GLFW.GLFW_KEY_J -> bw = Math.max(1, bw - 1);
             case GLFW.GLFW_KEY_I -> bd = Math.min(64, bd + 1);
             case GLFW.GLFW_KEY_K -> bd = Math.max(1, bd - 1);
+            case GLFW.GLFW_KEY_T -> bh = Math.min(96, bh + 1);
+            case GLFW.GLFW_KEY_G -> bh = Math.max(1, bh - 1);
+            case GLFW.GLFW_KEY_UP -> {
+                if (selected != null) selected = selected.above();
+            }
+            case GLFW.GLFW_KEY_DOWN -> {
+                if (selected != null) selected = selected.below();
+            }
             default -> {
                 return super.keyPressed(key, scancode, mods);
             }
